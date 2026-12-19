@@ -12,6 +12,8 @@ namespace diag {
 inline std::atomic<bool> perf_enabled{false};
 inline std::atomic<unsigned> render_stage{0}; // 0 idle, 1 prepare, 2 submit, 3 present, 4 fence
 inline std::atomic<uint64_t> completed_frames{0};
+// Guest frame completion alone does not imply that DXGI accepted a frame.
+inline std::atomic<uint64_t> presented{0}, hidden{0}, busy{0}, occluded{0}, other_results{0}, missing_front{0};
 inline std::atomic<uint64_t> linear_changes{0}, vblank_ticks{0}, vblank_callbacks{0};
 inline bool Overlay() { return perf_enabled.load(std::memory_order_relaxed); }
 inline bool Perf() {
