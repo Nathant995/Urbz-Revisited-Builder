@@ -1,6 +1,6 @@
-# Urbz Revisited Builder(Urbz: Sims in the City)
+# Urbz Revisited Builder
 
-**0.9.6 · Windows x64 and Xbox Developer Mode · Beta**
+**0.9.7 · Windows x64 and Xbox Developer Mode · Beta**
 
 > [!IMPORTANT]
 > **Xbox requires at least 10 GB of Dev Storage for Urbz Revisited.** Increase the default **5 GB** allocation before installing. In **Dev Home**, press **Menu** on the controller and select **Manage dev storage**. [Xbox setup](#xbox-installation)
@@ -9,9 +9,11 @@
 
 Urbz Revisited is an unofficial UWP port of *The Urbz: Sims in the City* for Windows and Xbox. Build it on a Windows PC using your own US retail disc image for the original Xbox. The same signed APPX runs on Windows, Xbox One and Xbox Series X|S in Developer Mode.
 
+**New in 0.9.7** — Press **Alt+Enter** on Windows to switch between windowed and fullscreen play. Both Windows and Xbox now offer up to **8× native internal resolution** in [Graphics & Display](#graphics).
+
 **Skip the opening cinematic for now.** Playback is slow on both platforms. Once the game starts, hold **LT** and click the **right stick** to open the graphics menu.
 
-[Supported disc](#supported-disc) · [Build requirements](#build-requirements) · [Build](#build) · [Xbox installation](#xbox-installation) · [Windows installation](#windows-installation) · [Controls](#controls) · [Known issues](#known-issues)
+[Supported disc](#supported-disc) · [Build requirements](#build-requirements) · [Build](#build) · [Updating](#updating) · [Xbox installation](#xbox-installation) · [Windows installation](#windows-installation) · [Controls](#controls) · [Known issues](#known-issues) · [Troubleshooting](#troubleshooting)
 
 ## Supported disc
 
@@ -57,7 +59,7 @@ Download **Code → Download ZIP** or clone the repository. Extract the project 
 
 1. Run **Launch-GUI.cmd** and click **Rescan**.
 2. Select the image marked **USA XBE match**. Leave **Offline** unchecked on the first build.
-3. Click **Build APPX**. When the build finishes, click **Open Output** and open the latest `Release-0.9.6.N` folder.
+3. Click **Build APPX**. When the build finishes, click **Open Output** and open the latest `Release-0.9.7.N` folder.
 
 ### PowerShell
 
@@ -86,15 +88,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -ISO 'My Urb
 | `-Upstream 'D:\src\urbz-recomp'` | Use a local checkout of the pinned upstream revision. |
 | `-Framework 'D:\SDK\Microsoft.VCLibs.x64.14.00.appx'` | Specify the retail x64 UWP dependency if SDK detection fails. |
 | `-Thumbprint '…'` | Use an existing code signing certificate in `CurrentUser\My`. Use the same signer when updating. |
-| `-Version 0.9.6.1` | Override the version. By default the builder increments the fourth number using existing output folders. |
+| `-Version 0.9.7.1` | Override the version. By default the builder increments the fourth number using existing output folders. |
 
 </details>
 
 Both methods use the same build script. It checks the bundled packer against a SHA-256 hash before use. On the first run it downloads seven source files from a fixed upstream revision, verifies their hashes and recompiles the Xbox executable as C++. It then builds and signs the package locally. Your disc stays on your PC.
 
-**Compact mode** is the default. It removes the DVD video partition and padding while keeping all Xbox game files, including the movies. Select **Keep whole disc** only if you need the original sector layout. A full image can exceed 7.8 GB.
+**Compact mode** is the default. It removes the DVD video partition and padding while keeping all Xbox game files, including the movies. For the original disc layout, we recommend a full ISO with **Keep whole disc** checked, or `-WholeDisc` in PowerShell. A full image can exceed 7.8 GB.
 
 You'll find `XboxHost.appx`, `Publisher.cer`, the `Dependencies` folder and `SHA256SUMS.txt` in the new release folder under `Output`. Keep the APPX private. It contains your game.
+
+## Updating
+
+1. Back up your saves from `LocalState\hdd`. Leave the existing installation in place.
+2. Extract the latest source ZIP into a fresh folder. Copy your disc image into `GameDisc` and rebuild using the same signing certificate. The package identity and save location are unchanged.
+3. Install the new APPX over the previous version using the steps for your platform. If you have already installed a 0.9.7 build, choose a higher revision with `-Version` or retain your previous release folders in `Output` so the builder can increment it.
 
 ## Xbox installation
 
@@ -145,10 +153,17 @@ Keep the signing certificate for updates. Use the same publisher and a higher pa
 
 [Microsoft's package signing guide](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview)
 
+### Windows fullscreen
+
+Press **Alt+Enter** while the game has focus. Press it again to return to a window. Holding the keys down toggles once. Windows remembers the last mode the game successfully applied.
+
+With a controller, hold **LT** and click the **right stick**. On the first row, **Display mode**, use D-pad left or right to choose **Windowed** or **Fullscreen**. Press **Y** to apply or **B** to discard the edit. Alt+Enter applies immediately, even with the menu open. Xbox manages its own display mode and skips this row.
+
 ## Controls
 
-| Action | Controller 1 |
+| Action | Input (controller 1 or keyboard) |
 | --- | --- |
+| Toggle fullscreen on Windows | **Alt+Enter** |
 | Open Graphics & Display | Hold **LT** and click the **right stick** |
 | Select a setting | D-pad up or down |
 | Change a value | D-pad left or right |
@@ -167,7 +182,15 @@ Start with **Balanced 1080p** on Xbox. Try **Performance** if the frame rate dro
 | Balanced 4K | 2160p | 2× native | SMAA 1x | 30% | 8× |
 | Ultra 4K | 2160p | 4× native | SMAA 1x | 20% | 16× |
 
-Select **Manual** to adjust individual settings. The menu also covers VSync, frame limiting, HDR, aspect ratio and experimental ultrawide support. Restart after changing aspect ratio if the picture looks wrong.
+### Internal resolution
+
+Open **Graphics & Display**, highlight **Internal resolution**, then press D-pad left or right to cycle through **Legacy**, **Native** and **2×** through **8× Native**. Press **Y** to save. From Legacy, one press left selects 8×. Selecting a quality preset afterwards replaces your manual scale.
+
+At 8×, a 640 × 480 render target becomes 5120 × 3840 before scaling to your output. That is four times as many pixels as 4×. **Output buffer** still controls the final image size independently. Fullscreen works at every scale.
+
+Try 5× through 8× only if you have GPU headroom. On Xbox, start at 2×. If a higher setting causes slowdowns, lower it manually. If the renderer detects a failed render target allocation above 4×, it attempts to return to 4× and saves that value.
+
+The menu also covers VSync, frame limiting, HDR, aspect ratio and experimental ultrawide support. Restart after changing aspect ratio if the picture looks wrong.
 
 ## Known issues
 
@@ -177,11 +200,15 @@ Select **Manual** to adjust individual settings. The menu also covers VSync, fra
 
 ## Troubleshooting
 
+### Fullscreen or 8× is missing
+
+Check that you installed the rebuilt 0.9.7 APPX. Updating the builder alone leaves the installed game unchanged. On Windows, focus the game window before pressing Alt+Enter. If the shortcut is intercepted, use **Display mode** in the graphics menu. For 8× use **Internal resolution**, since the **Ultra 4K** preset still selects 4×.
+
 ### “The term 'go.exe' is not recognized” after the disc check
 
 If the log says **Reference XBE matches**, your disc passed. Older copies of the builder stopped here because they needed Go to compile the packaging tool.
 
-1. Close the launcher. Download the [current ZIP](https://github.com/Nathant995/Urbz-Revisited-Builder/archive/refs/heads/main.zip) and extract it. To update an existing 0.9.6 folder, copy **Build.ps1** and **Tools/Prebuilt** into the matching locations. Leave **GameDisc** where it is.
+1. Close the launcher. Download the [current ZIP](https://github.com/Nathant995/Urbz-Revisited-Builder/archive/refs/heads/main.zip) and extract it. Keep **Build.ps1** and **Tools/Prebuilt** together in the same release. Follow [Updating](#updating) to rebuild the game.
 2. Open PowerShell in the folder containing `Build.ps1` and run the check below. It doesn't touch the ISO.
 
    ```powershell

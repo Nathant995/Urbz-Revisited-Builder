@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Executable,[Parameter(Mandatory)][string]$ISO,[string]$Thumbprint,[switch]$NewDevCertificate,[version]$Version='0.9.6.0',[string]$Framework,[Parameter(Mandatory)][string]$PackerHash,[switch]$CheckOnly)
+param([Parameter(Mandatory)][string]$Executable,[Parameter(Mandatory)][string]$ISO,[string]$Thumbprint,[switch]$NewDevCertificate,[version]$Version='0.9.7.0',[string]$Framework,[Parameter(Mandatory)][string]$PackerHash,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 if ($Version.Revision -lt 0) {throw 'Use a four-part package version.'}
 if ($NewDevCertificate -and $Thumbprint){throw 'Select only one certificate option.'}

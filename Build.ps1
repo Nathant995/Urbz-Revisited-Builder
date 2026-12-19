@@ -69,7 +69,7 @@ function Find-GoCompiler {
             }
         } catch {Write-Verbose "Cannot use $candidate"}
     }
-    throw 'Go 1.24.2 or newer is required for source builds. Install the Windows x64 MSI from https://go.dev/dl/ and reopen the launcher, or extract the complete 0.9.6 packer hotfix including Tools\Prebuilt.'
+    throw 'Go 1.24.2 or newer is required for source builds. Install the Windows x64 MSI from https://go.dev/dl/ and reopen the launcher, or extract the complete builder ZIP including Tools\Prebuilt.'
 }
 function Initialize-Packer {
     $bundle=Join-Path $root 'Tools\Prebuilt\UwpPack.exe'
@@ -115,9 +115,9 @@ try {
     if(!$Version){
         $rev=0
         foreach($d in Get-ChildItem -Directory -LiteralPath $output){
-            if($d.Name -match '^Release-0\.9\.6\.(\d+)$'){$rev=[math]::Max($rev,1+[int]$Matches[1])}
+            if($d.Name -match '^Release-0\.9\.7\.(\d+)$'){$rev=[math]::Max($rev,1+[int]$Matches[1])}
         }
-        $Version=[version]"0.9.6.$rev"
+        $Version=[version]"0.9.7.$rev"
     }
     if($Version.Revision -lt 0 -or 65535 -lt ($Version.ToString().Split('.') | ForEach-Object {[int]$_} | Measure-Object -Maximum).Maximum){throw 'Supply four version numbers between 0 and 65535.'}
     if(Test-Path -LiteralPath "$output\Release-$Version"){throw 'Release already exists. Select a higher -Version.'}

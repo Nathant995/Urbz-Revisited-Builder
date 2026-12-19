@@ -87,7 +87,7 @@ class Builder:
         tk.Label(banner, image=self.tile, bg=NAVY, bd=0).pack(side="left", padx=(18, 14), pady=9)
         tk.Label(banner, text="Urbz Revisited", fg="white", bg=NAVY,
                  font=("Segoe UI", 19, "bold")).pack(anchor="w", pady=(15, 0))
-        tk.Label(banner, text="Windows x64   /   Xbox Dev Mode      •      Builder 0.9.6",
+        tk.Label(banner, text="Windows x64   /   Xbox Dev Mode      •      Builder 0.9.7",
                  font=("Segoe UI", 10), fg="#c7d3e7", bg=NAVY).pack(anchor="w")
         body = ttk.Frame(root, padding=(18, 13, 18, 12))
         body.pack(fill="both", expand=True)
@@ -131,7 +131,7 @@ class Builder:
         self.log = ScrolledText(body, font=("Consolas", 9), bg=NAVY, fg="#deecff", bd=0,
                                 wrap="word", padx=10, pady=8, height=6, width=40, state="disabled")
         self.log.grid(row=5, column=0, sticky="nsew")
-        ttk.Label(body, text="Graphics   LT + click right stick     •     Skip the opening movie for now. Playback can be slow.",
+        ttk.Label(body, text="Graphics   LT + click right stick   •   PC fullscreen   Alt+Enter   •   Skip the slow opening movie for now.",
                   foreground=MUTED, wraplength=690).grid(row=6, column=0, sticky="w", pady=(9, 0))
         self.scan()
         root.after(80, self.poll)
