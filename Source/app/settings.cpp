@@ -55,7 +55,9 @@ uint32_t ChosenAspect() {
     return 0;
 }
 
-std::filesystem::path File() { return StateRoot() / kGame.settings; }
+std::filesystem::path File() {
+    return StateRoot() / (Get().xbox_profile ? "settings.xbox-recovery.toml" : kGame.settings);
+}
 
 }  // namespace
 
@@ -66,6 +68,7 @@ Settings& Get() {
 
 void Load() {
     Settings& s = Get();
+    s.session_scale = 0;
     toml::table t;
     try {
         t = toml::parse_file(File().string());
@@ -82,7 +85,8 @@ void Load() {
     s.vsync = t["vsync"].value_or(s.vsync);
     s.texture_coherency = std::min(2u, t["texture_coherency"].value_or(s.texture_coherency));
     s.output_preset = std::min(4u, t["output_preset"].value_or(s.output_preset));
-    s.native_scale = display_options::clamp_scale(t["native_scale"].value_or(s.native_scale));
+    const auto limit = s.xbox_profile ? display_options::recovery_scale : display_options::max_scale;
+    s.native_scale = std::min(limit, t["native_scale"].value_or(s.native_scale));
     s.graphics_perf_overlay = t["graphics_perf_overlay"].value_or(s.graphics_perf_overlay);
     s.shader_disk_cache = t["shader_disk_cache"].value_or(s.shader_disk_cache);
     s.bink_wait_gate = t["bink_wait_gate"].value_or(s.bink_wait_gate);
@@ -305,7 +309,7 @@ float HostAspect() {
 
 float RenderScale(uint32_t guest_height) {
     // A zero render percentage explicitly selects original guest resolution.
-    if (Get().native_scale) return float(display_options::clamp_scale(Get().native_scale));
+    if (auto scale = Get().ActiveScale()) return float(display_options::clamp_scale(scale));
     if (Get().render_percent == 0) return 1.0f;
     float h = Output().height * (Get().render_percent / 100.0f);
     return guest_height ? std::max(h / guest_height, 0.1f) : 1.0f;

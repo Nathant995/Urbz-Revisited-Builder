@@ -1,4 +1,5 @@
 #pragma once
+#include "core/display_options.h"
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -23,7 +24,15 @@ struct Settings {
     bool vsync = true;
     uint32_t texture_coherency = 1; // 0 sampled, 1 full linear hash, 2 force linear upload
     uint32_t output_preset = 0; // 0 auto, 1 720p, 2 1080p, 3 1440p, 4 2160p
-    uint32_t native_scale = 0; // 0 legacy percentage, 1-8 native multiplier
+    uint32_t native_scale = 0; // saved multiplier, zero selects legacy scaling
+    bool xbox_profile = false; // selected before Load(), never read from the settings file
+    uint32_t session_scale = 0;
+    uint32_t ActiveScale() const { return session_scale ? session_scale : native_scale; }
+    void SetScale(uint32_t value) {
+        if (value > display_options::max_scale) return;
+        session_scale = xbox_profile && value > display_options::recovery_scale ? value : 0;
+        if (!session_scale) native_scale = value;
+    }
     bool graphics_perf_overlay = false;
     bool shader_disk_cache = true;
     bool bink_wait_gate = true; // disable only for cinematic diagnosis
@@ -39,6 +48,15 @@ struct Settings {
     std::string hdr = "off";
     uint32_t hdr_paper_white = 200;  // nits the game's white is shown at in HDR
     uint32_t hdr_peak = 0;           // nits nothing goes past in HDR, 0 the display's own maximum
+
+    void UseXboxProfile() {
+        xbox_profile = true;
+        output_preset = 1; // 720p
+        SetScale(1);
+        post_aa = 0;
+        hdr = "off";
+        shader_disk_cache = false;
+    }
 };
 
 Settings& Get();
