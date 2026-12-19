@@ -1,6 +1,6 @@
 # Urbz Revisited Builder(Urbz: Sims in the City)
 
-**0.9.6 · Windows x64 and Xbox Developer Mode · Experimental**
+**0.9.6 · Windows x64 and Xbox Developer Mode · Beta**
 
 > [!IMPORTANT]
 > **Xbox requires at least 10 GB of Dev Storage for Urbz Revisited.** Increase the default **5 GB** allocation before installing. In **Dev Home**, press **Menu** on the controller and select **Manage dev storage**. [Xbox setup](#xbox-installation)
