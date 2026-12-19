@@ -115,9 +115,9 @@ try {
     if(!$Version){
         $rev=0
         foreach($d in Get-ChildItem -Directory -LiteralPath $output){
-            if($d.Name -match '^Release-0\.9\.7\.(\d+)$'){$rev=[math]::Max($rev,1+[int]$Matches[1])}
+            if($d.Name -match '^Release-0\.9\.8\.(\d+)$'){$rev=[math]::Max($rev,1+[int]$Matches[1])}
         }
-        $Version=[version]"0.9.7.$rev"
+        $Version=[version]"0.9.8.$rev"
     }
     if($Version.Revision -lt 0 -or 65535 -lt ($Version.ToString().Split('.') | ForEach-Object {[int]$_} | Measure-Object -Maximum).Maximum){throw 'Supply four version numbers between 0 and 65535.'}
     if(Test-Path -LiteralPath "$output\Release-$Version"){throw 'Release already exists. Select a higher -Version.'}

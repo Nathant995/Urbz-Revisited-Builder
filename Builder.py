@@ -87,7 +87,7 @@ class Builder:
         tk.Label(banner, image=self.tile, bg=NAVY, bd=0).pack(side="left", padx=(18, 14), pady=9)
         tk.Label(banner, text="Urbz Revisited", fg="white", bg=NAVY,
                  font=("Segoe UI", 19, "bold")).pack(anchor="w", pady=(15, 0))
-        tk.Label(banner, text="Windows x64   /   Xbox Dev Mode      •      Builder 0.9.7",
+        tk.Label(banner, text="Windows x64   /   Xbox Dev Mode      •      Builder 0.9.8",
                  font=("Segoe UI", 10), fg="#c7d3e7", bg=NAVY).pack(anchor="w")
         body = ttk.Frame(root, padding=(18, 13, 18, 12))
         body.pack(fill="both", expand=True)

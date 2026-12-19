@@ -1,6 +1,6 @@
 # Urbz Revisited Builder
 
-**0.9.7 · Windows x64 and Xbox Developer Mode · Beta**
+**0.9.8 · Windows x64 and Xbox Developer Mode · Beta**
 
 > [!IMPORTANT]
 > **Xbox requires at least 10 GB of Dev Storage for Urbz Revisited.** Increase the default **5 GB** allocation before installing. In **Dev Home**, press **Menu** on the controller and select **Manage dev storage**. [Xbox setup](#xbox-installation)
@@ -9,7 +9,7 @@
 
 Urbz Revisited is an unofficial UWP port of *The Urbz: Sims in the City* for Windows and Xbox. Build it on a Windows PC using your own US retail disc image for the original Xbox. The same signed APPX runs on Windows, Xbox One and Xbox Series X|S in Developer Mode.
 
-**New in 0.9.7** — Press **Alt+Enter** on Windows to switch between windowed and fullscreen play. Both Windows and Xbox now offer up to **8× native internal resolution** in [Graphics & Display](#graphics).
+**New in 0.9.8** — The same APPX now selects separate graphics settings for Xbox and Windows. Xbox uses the recovery settings that restored video in our console test. Windows keeps **Alt+Enter** and saved fullscreen preferences. [See graphics options](#graphics).
 
 **Skip the opening cinematic for now.** Playback is slow on both platforms. Once the game starts, hold **LT** and click the **right stick** to open the graphics menu.
 
@@ -59,7 +59,7 @@ Download **Code → Download ZIP** or clone the repository. Extract the project 
 
 1. Run **Launch-GUI.cmd** and click **Rescan**.
 2. Select the image marked **USA XBE match**. Leave **Offline** unchecked on the first build.
-3. Click **Build APPX**. When the build finishes, click **Open Output** and open the latest `Release-0.9.7.N` folder.
+3. Click **Build APPX**. When the build finishes, click **Open Output** and open the latest `Release-0.9.8.N` folder.
 
 ### PowerShell
 
@@ -88,7 +88,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -ISO 'My Urb
 | `-Upstream 'D:\src\urbz-recomp'` | Use a local checkout of the pinned upstream revision. |
 | `-Framework 'D:\SDK\Microsoft.VCLibs.x64.14.00.appx'` | Specify the retail x64 UWP dependency if SDK detection fails. |
 | `-Thumbprint '…'` | Use an existing code signing certificate in `CurrentUser\My`. Use the same signer when updating. |
-| `-Version 0.9.7.1` | Override the version. By default the builder increments the fourth number using existing output folders. |
+| `-Version 0.9.8.1` | Override the version. By default the builder increments the fourth number using existing output folders. |
 
 </details>
 
@@ -102,7 +102,9 @@ You'll find `XboxHost.appx`, `Publisher.cer`, the `Dependencies` folder and `SHA
 
 1. Back up your saves from `LocalState\hdd`. Leave the existing installation in place.
 2. Extract the latest source ZIP into a fresh folder. Copy your disc image into `GameDisc` and rebuild using the same signing certificate. The package identity and save location are unchanged.
-3. Install the new APPX over the previous version using the steps for your platform. If you have already installed a 0.9.7 build, choose a higher revision with `-Version` or retain your previous release folders in `Output` so the builder can increment it.
+3. Install the new APPX over the previous version using the steps for your platform. If you have already installed a 0.9.8 build, choose a higher revision with `-Version` or retain your previous release folders in `Output` so the builder can increment it.
+
+If you installed Xbox recovery 0.9.7.1000 or 0.9.7.1100, the default 0.9.8.0 package has a higher version. It uses your existing recovery settings and saves. You can leave the earlier `settings.toml` file in place.
 
 ## Xbox installation
 
@@ -173,7 +175,16 @@ With a controller, hold **LT** and click the **right stick**. On the first row, 
 
 ## Graphics
 
-Start with **Balanced 1080p** on Xbox. Try **Performance** if the frame rate drops when you zoom out. Output resolution and internal rendering scale are separate settings.
+On a fresh Xbox profile, the game starts at **720p output and Native internal resolution** with HDR, post-processing anti-aliasing and the shader disk cache off. Check that the picture is stable before increasing the scale. Output resolution and internal rendering scale are separate settings.
+
+| Platform | Settings file under LocalState | What happens at 5×–8× |
+| --- | --- | --- |
+| Windows | `settings.toml` | The scale is saved. Alt+Enter switches display mode. |
+| Xbox | `settings.xbox-recovery.toml` | The scale lasts until you fully quit. Relaunching restores your last Legacy or 1×–4× choice. |
+
+Xbox saves other graphics changes normally. Suspending and resuming keeps the current session running. Both platforms keep game saves in `LocalState\hdd`.
+
+### Quality presets
 
 | Preset | Output | Internal scale | Anti-aliasing | Sharpening | Anisotropic filtering |
 | --- | --- | --- | --- | --- | --- |
@@ -184,25 +195,32 @@ Start with **Balanced 1080p** on Xbox. Try **Performance** if the frame rate dro
 
 ### Internal resolution
 
-Open **Graphics & Display**, highlight **Internal resolution**, then press D-pad left or right to cycle through **Legacy**, **Native** and **2×** through **8× Native**. Press **Y** to save. From Legacy, one press left selects 8×. Selecting a quality preset afterwards replaces your manual scale.
+Open **Graphics & Display**, highlight **Internal resolution**, then press D-pad left or right to cycle through **Legacy**, **Native** and **2×** through **8× Native**. Press **Y** to apply. From Legacy, one press left selects 8×. Selecting a quality preset afterwards replaces your manual scale.
 
 At 8×, a 640 × 480 render target becomes 5120 × 3840 before scaling to your output. That is four times as many pixels as 4×. **Output buffer** still controls the final image size independently. Fullscreen works at every scale.
 
-Try 5× through 8× only if you have GPU headroom. On Xbox, start at 2×. If a higher setting causes slowdowns, lower it manually. If the renderer detects a failed render target allocation above 4×, it attempts to return to 4× and saves that value.
+On Xbox, **5×–8× are experimental**. Try 5× first and compare the same scene before going higher. If a large render target fails to allocate, the renderer attempts to restore the previous saved scale on Xbox or 4× on Windows. Lower the scale manually if performance drops.
 
 The menu also covers VSync, frame limiting, HDR, aspect ratio and experimental ultrawide support. Restart after changing aspect ratio if the picture looks wrong.
 
 ## Known issues
 
 - **Cinematics** can run slowly on both platforms. Skip the opening movie as soon as the game accepts input. Changing the disc layout won't fix playback.
-- **Central Station and Kicktail Park** can stutter for a few seconds on entry. The runtime remembers recent district reads during a session. Leave **Shader disk cache** enabled to reuse supported shader and pipeline data between launches.
+- **Central Station and Kicktail Park** can stutter for a few seconds on entry. The runtime remembers recent district reads during a session. The **Shader disk cache** can reuse supported shaders and pipeline data between launches. Leave it off for the first Xbox test.
 - **Zoomed-out views** dropped to 20–30 FPS in some areas during testing. The performance overlay lets you compare presets in the same scene.
 
 ## Troubleshooting
 
+### Xbox plays audio but the screen stays black
+
+1. Fully quit Urbz Revisited and relaunch. This clears a temporary high scale. If you are on the original 0.9.7 build, follow [Updating](#updating) to install 0.9.8.
+2. If the issue persists, save a copy of the newest log from **Xbox Device Portal → File Explorer → LocalState → logs** before another launch. Back up `LocalState\hdd` and leave it in place.
+3. With the game closed, move `settings.xbox-recovery.toml` and `settings.xbox-recovery.toml.previous`, if present, to a backup folder. Relaunch to restore the initial Xbox graphics defaults.
+4. If you still hear audio without a picture, report your console model, the last scale selected, whether the splash appeared and the last 40 log lines. Remove personal paths and keep game files private.
+
 ### Fullscreen or 8× is missing
 
-Check that you installed the rebuilt 0.9.7 APPX. Updating the builder alone leaves the installed game unchanged. On Windows, focus the game window before pressing Alt+Enter. If the shortcut is intercepted, use **Display mode** in the graphics menu. For 8× use **Internal resolution**, since the **Ultra 4K** preset still selects 4×.
+Check that you installed the rebuilt 0.9.8 APPX. Updating the builder alone leaves the installed game unchanged. On Windows, focus the game window before pressing Alt+Enter. If the shortcut is intercepted, use **Display mode** in the graphics menu. For 8× use **Internal resolution**, since the **Ultra 4K** preset still selects 4×.
 
 ### “The term 'go.exe' is not recognized” after the disc check
 

@@ -1,8 +1,8 @@
-# 0.9.7 Beta · Windows fullscreen and higher internal resolutions
+# 0.9.8 Beta · Xbox display recovery
 
-- Windows users can switch between Windowed and Fullscreen with **Alt+Enter** or the new **Display mode** row. The game saves the mode accepted by Windows. Xbox keeps the existing menu layout.
-- **Internal resolution** now includes 5×, 6×, 7× and 8× on both platforms. Existing presets and output sizes are unchanged. The renderer attempts to recover at 4× if a larger render target fails to allocate.
-- The APPX defaults to `0.9.7.0`. Rebuild with the same signing certificate to update an existing installation. See [Updating](README.md#updating) and [Graphics](README.md#graphics).
+- A single package selects the graphics profile at launch. Xbox starts with 720p output, native rendering, SDR, post-AA off and shader disk cache off unless a recovery profile already exists. Windows retains fullscreen, Alt+Enter and saved scales through 8×.
+- Xbox applies 5×–8× for the current session. A full quit restores the last saved lower scale. The log now distinguishes game frames from calls accepted by DXGI, skipped presents and missing frame targets.
+- The default package version is `0.9.8.0`. Rebuild with the same signing certificate to update over either 0.9.7 recovery build. See [Updating](README.md#updating), [Graphics](README.md#graphics) and [Troubleshooting](README.md#troubleshooting).
 
 ## Maintainer notes
 
@@ -65,13 +65,17 @@ The GUI smoke test runs when a desktop is available. To exercise the integration
 
 ## Validation scope
 
-The portable recompiler regenerated 68 output files byte-for-byte against the private M9.5 reference using its matching executable and pinned local sources. Synthetic images exercised both partition offsets and compact file preservation. The display changes in 0.9.7 affect the UWP host, settings and renderer. The eight branding assets are unchanged. The PowerShell orchestration was exercised on Linux with Windows-only steps simulated. Final MSVC linking, first-run network retrieval, signing, interactive Windows use and Xbox installation still need a device pass.
+The portable recompiler regenerated 68 output files byte-for-byte against the private M9.5 reference using its matching executable and pinned local sources. Synthetic images exercised both partition offsets and compact file preservation. The recovery build 0.9.7.1000 restored video on the tested Xbox at Native and 720p. The exact cause of the earlier black screen remains unconfirmed.
+
+For 0.9.8, six C++ files were cross-compiled to Windows x64 objects. Portable checks exercised both profiles, controller input, settings persistence and simulated allocation failure. The combined package still needs a full MSVC build, signing and on-device validation. Xbox 5×–8× performance has not been measured.
 
 ## Device pass
 
 - On Windows, hold Alt+Enter and check for a single toggle. Release and press again. Confirm Enter alone leaves the window alone. Resize, change focus and relaunch in each mode.
 - Change **Display mode** with the D-pad. Check B cancels and Y applies. Toggle with Alt+Enter while the menu is open, then save another option. Confirm the shortcut still takes effect.
-- On Xbox, verify **Output buffer** remains first. On both platforms, cycle through Legacy and 1× to 8×. Confirm Y saves the selected scale across restarts and B discards changes. Compare 4× and 8× with the same output and camera. Check GPU memory and frame time. Where possible, simulate an allocation failure above 4× and confirm the log and saved setting show recovery to 4×.
+- On Xbox, check for `profile=Xbox recovery` in the log and confirm **Output buffer** appears first. Test a clean install and an upgrade from 0.9.7.1000. Confirm the existing recovery file loads and the original settings file remains untouched.
+- Save 2×, then apply 5×. Check that suspend and resume retain 5×, while a full quit and relaunch restore 2×. Try higher settings separately. Check memory usage and compare frame time in the same scene. On Windows confirm 5×–8× remain saved after relaunch.
+- Simulate a render target allocation failure above 4×. Expect the saved scale on Xbox and 4× on Windows. Check the log for the scale change and DXGI results.
 - Check dashboard artwork, system splash, startup card, game menu and controller input on Windows and Xbox. Skip the opening movie when input becomes available.
 - Hold LT and click the right stick. Set Balanced 1080p, press Y and relaunch. Check the saved setting. Use B to cancel a second change.
 - Verify a save and reload. Back up saves before testing an update signed by the same publisher.
