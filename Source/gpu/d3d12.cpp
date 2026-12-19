@@ -907,9 +907,9 @@ private:
     float scale_ = 1.0f;
     bool scale_failed_ = false;
     void ScaleFailure() {
-        if (!scale_failed_ && scale_ > display_options::recovery_scale && app::Get().native_scale > display_options::recovery_scale) {
+        if (!scale_failed_ && scale_ > display_options::recovery_scale && app::Get().ActiveScale() == scale_) {
             scale_failed_ = true;
-            LOGR("Render allocation failed at %.0fx. Scheduling 4x recovery.", scale_);
+            LOGR("Render allocation failed at %.0fx. Returning to a lower scale next frame.", scale_);
         }
     }
     float widen_ = 1.0f;  // the frame target's width over the console's, latched with scale_
@@ -1045,7 +1045,7 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
     if (app::HdrWanted() == app::HdrMode::Off) {
         ReportOutput(app::HdrMode::Off, QueryDisplay(hwnd), "turned off in settings", S_OK);
     }
-    LOGI("d3d12: %ux%u guest, %ux%u window, render scale %.3f", width, height, bb_w_, bb_h_, scale_);
+    LOGR("d3d12: %ux%u guest, %ux%u window, render scale %.3f", width, height, bb_w_, bb_h_, scale_);
     return true;
 }
 
@@ -1708,7 +1708,8 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
     float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul, o.aa, o.sharpen, 0, 0};
     std::memcpy(cb.cpu, c, sizeof(c));
-    DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
+    if (auto* pipeline = EnsureBlitPipeline(o.rtv, o.over))
+        DrawFullScreen(pipeline, cb.gpu, slot, si);
 }
 
 ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash) {
@@ -1774,6 +1775,7 @@ ID3D12PipelineState* D3D12Backend::EnsureBlitPipeline(DXGI_FORMAT rtv, bool over
     uint64_t h;
     ID3DBlob* vs = Compile(kBlitHlsl, "vs", "vs_5_0", h);
     ID3DBlob* ps = Compile(kBlitHlsl, "psmain", "ps_5_0", h);
+    if (!vs || !ps) return nullptr;
     D3D12_GRAPHICS_PIPELINE_STATE_DESC d = FullScreenPipelineDesc(vs, ps, rtv);
     if (over) {
         auto& blend = d.BlendState.RenderTarget[0];
@@ -1785,7 +1787,12 @@ ID3D12PipelineState* D3D12Backend::EnsureBlitPipeline(DXGI_FORMAT rtv, bool over
         blend.DestBlendAlpha = D3D12_BLEND_ONE;
         blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
     }
-    dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso));
+    HRESULT hr = dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso));
+    if (FAILED(hr)) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true)) LOGE("Blit pipeline failure 0x%08x", unsigned(hr));
+        return nullptr;
+    }
     return pso.Get();
 }
 
@@ -3570,7 +3577,11 @@ void D3D12Backend::ReportOutput(app::HdrMode want, bool known, const char* why, 
                  SpaceName(display_.ColorSpace), display_.MinLuminance, display_.MaxLuminance,
                  display_.MaxFullFrameLuminance);
     } else {
+#if defined(XBE_UWP)
+        snprintf(shown, sizeof(shown), "d3d12: UWP uses the system display (desktop HDR query skipped)");
+#else
         snprintf(shown, sizeof(shown), "d3d12: display: DXGI has no output for the window");
+#endif
     }
     char made[320];
     const char* mode = kHdrModeNames[uint32_t(want)];
@@ -3924,12 +3935,12 @@ static void DrawGraphicsMenu() {
     auto e=events.exchange(0);
     if (e & toggle) mode.reset(fullscreen);
     else mode.observe(fullscreen);
-    if(e & toggle) { draft=app::Get(); row=0; overlay=diag::Overlay(); }
+    if(e & toggle) { draft=app::Get(); draft.native_scale=draft.ActiveScale(); row=0; overlay=diag::Overlay(); }
     if(!open.load()) return;
     if(e & 0x2000) { open=false; return; }
     if(e & 0x8000) {
         auto& s=app::Get();
-        s.output_preset=draft.output_preset; s.native_scale=draft.native_scale;
+        s.output_preset=draft.output_preset; s.SetScale(draft.native_scale);
         s.post_aa=draft.post_aa; s.sharpening=draft.sharpening;
         s.aniso=draft.aniso; s.vsync=draft.vsync;
         s.aspect_ratio=draft.aspect_ratio; s.hdr=draft.hdr;
@@ -3996,7 +4007,9 @@ static void DrawGraphicsMenu() {
             ? "Windows could not change display mode. Try Alt+Enter again."
             : "Alt+Enter toggles fullscreen immediately.");
         if(option==1 && draft.native_scale>4)
-            ImGui::TextWrapped("High GPU memory use. Try 4x or lower if performance drops.");
+            ImGui::TextWrapped("%s", draft.xbox_profile
+                ? "High GPU memory use. This scale lasts until you quit the game."
+                : "High GPU memory use. Try 4x or lower if performance drops.");
         for(int i=0;i<rows;++i) {
             int index=display_options::option_index(i,desktop);
             if(i==row) ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(0.65f,1,0.25f,1));
@@ -4235,6 +4248,7 @@ void D3D12Backend::Present(const Surface& front) {
     }
     ResizeSwap();
     Target* t = EnsureTarget(front, false);
+    if (!t) ++diag::missing_front;
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
     if (t) Resolve(*t);
     if (ramp_dirty_) UploadGammaRamp();
@@ -4254,7 +4268,8 @@ void D3D12Backend::Present(const Surface& front) {
 #if defined(XBE_UWP)
     HRESULT result = uwp::PresentSurface(swap_.Get(), vsync);
     static HRESULT last_result = S_OK;
-    if (FAILED(result) && result != last_result) LOGE("DXGI present failed 0x%08x", unsigned(result));
+    if (FAILED(result) && result != last_result)
+        LOGE("DXGI present failed 0x%08x device reason 0x%08x", unsigned(result), unsigned(dev_->GetDeviceRemovedReason()));
     last_result = result;
 #else
     swap_->Present(vsync ? 1 : 0, !vsync && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
@@ -4280,12 +4295,17 @@ void D3D12Backend::ApplySettings() {
     if (scale_failed_) {
         scale_failed_ = false;
         std::lock_guard lock(app::UiLock());
-        auto& requested = app::Get().native_scale;
-        auto recovered = display_options::on_allocation_failure(requested, scale_);
+        auto& settings = app::Get();
+        const auto requested = settings.ActiveScale();
+        const auto recovered = display_options::on_allocation_failure(requested, scale_);
         if (requested != recovered) {
-            requested = recovered;
-            app::Save();
-            LOGR("Internal resolution recovered to %ux native", recovered);
+            // Xbox never wrote the temporary scale to disk. Keep the last saved choice.
+            if (settings.xbox_profile) settings.session_scale = 0;
+            else {
+                settings.SetScale(recovered);
+                app::Save();
+            }
+            LOGR("Internal resolution recovered to scale setting %u", settings.ActiveScale());
         }
     }
     float want = app::RenderScale(guest_h_);
@@ -4295,7 +4315,9 @@ void D3D12Backend::ApplySettings() {
         Flush();
         for (auto& [key, tg] : targets_) (tg.depth ? free_dsv_ : free_rtv_).push_back(tg.view);
         targets_.clear();
-        for (auto& r : smaa_targets_) r.Reset();
+        if (!app::Get().xbox_profile || scale_ > 4.0f || want > 4.0f)
+            for (auto& r : smaa_targets_) r.Reset();
+        if (want != scale_) LOGR("Internal scale %.2fx -> %.2fx (saved choice %u)",scale_,want,app::Get().native_scale);
         draw_rt_ = draw_ds_ = nullptr;
         scale_ = want;
         widen_ = wide;
