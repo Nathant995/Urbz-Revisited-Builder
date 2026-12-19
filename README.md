@@ -9,7 +9,8 @@
 
 Urbz Revisited is an unofficial UWP port of *The Urbz: Sims in the City* for Windows and Xbox. Build it on a Windows PC using your own US retail disc image for the original Xbox. The same signed APPX runs on Windows, Xbox One and Xbox Series X|S in Developer Mode.
 
-**New in 0.9.8** — The same APPX now selects separate graphics settings for Xbox and Windows. Xbox uses the recovery settings that restored video in our console test. Windows keeps **Alt+Enter** and saved fullscreen preferences. [See graphics options](#graphics).
+**New in 0.9.8** — The same APPX now selects separate graphics settings for Xbox and Windows.
+[See graphics options](#graphics).
 
 **Skip the opening cinematic for now.** Playback is slow on both platforms. Once the game starts, hold **LT** and click the **right stick** to open the graphics menu.
 
