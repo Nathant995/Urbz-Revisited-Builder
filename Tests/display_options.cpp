@@ -1,4 +1,5 @@
 #include "core/display_options.h"
+#include "app/app.h"
 #include <cassert>
 #include <string_view>
 
@@ -15,6 +16,26 @@ static_assert(on_allocation_failure(6, 8) == 6);
 static_assert(on_allocation_failure(2, 8) == 2);
 
 int main() {
+    app::Settings desktop, console;
+    console.UseXboxProfile();
+    assert(console.xbox_profile && console.native_scale == 1 && console.output_preset == 1);
+    assert(!console.shader_disk_cache && !console.post_aa && console.hdr == "off");
+    for (uint32_t saved = 0; saved <= recovery_scale; ++saved) {
+        for (uint32_t high = recovery_scale + 1; high <= max_scale; ++high) {
+            desktop.SetScale(high);
+            assert(desktop.native_scale == high && !desktop.session_scale);
+            console.SetScale(saved);
+            assert(!console.session_scale && console.ActiveScale() == saved);
+            console.SetScale(high);
+            assert(console.ActiveScale() == high && console.native_scale == saved);
+            console.session_scale = 0;
+            assert(console.ActiveScale() == saved);
+        }
+    }
+    console.SetScale(8);
+    console.SetScale(2);
+    assert(console.ActiveScale() == 2 && !console.session_scale);
+
     assert(std::string_view(scales[8]) == "8x Native");
     for (uint32_t i = 0; i <= max_scale; ++i) {
         assert(clamp_scale(i) == i);
