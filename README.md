@@ -198,6 +198,12 @@ If the log says **Reference XBE matches**, your disc passed. Older copies of the
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -CheckPacker -BuildPackerFromSource
 ```
 
+### Warning C4297 in generated C++ files
+
+During **step 4 of 6**, Visual Studio may repeatedly report `warning C4297` (“function assumed not to throw an exception but does”) in `.local\Generated\x86_recomp.*.cpp`. **These warnings are expected in this build.** You can ignore them and let compilation continue.
+
+If compilation fails, the builder stops and reports the failed step. Check the log for the first compiler or linker **error** above the stop message.
+
 ### Other build errors
 
 | Symptom | Check |
