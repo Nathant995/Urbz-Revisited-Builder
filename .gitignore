@@ -25,6 +25,7 @@
 *.appx*
 *.msix*
 *.exe
+!/Tools/Prebuilt/UwpPack.exe
 *.dll
 *.lib
 *.obj

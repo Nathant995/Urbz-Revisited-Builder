@@ -3,7 +3,8 @@
 param(
     [string]$ISO, [switch]$Scan, [switch]$ScanJson, [switch]$WholeDisc,
     [string]$Upstream, [switch]$Offline, [string]$Thumbprint, [string]$Framework,
-    [version]$Version, [switch]$FromGUI
+    [version]$Version, [switch]$FromGUI,
+    [switch]$BuildPackerFromSource, [switch]$CheckPacker
 )
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
@@ -39,8 +40,8 @@ if ($FromGUI) {$ISO=$env:URBZ_SELECTED_DISC}
 if ($ISO) {
     $images=@($images | Where-Object {$_.Name -ceq $ISO -or $_.FullName -ceq $ISO})
 }
-if ($images.Count -ne 1) {throw 'Select one local image by its exact name in GameDisc. Run Build.ps1 -Scan first.'}
-$ISO=$images[0].FullName
+if (!$CheckPacker -and $images.Count -ne 1) {throw 'Select one local image by its exact name in GameDisc. Run Build.ps1 -Scan first.'}
+if (!$CheckPacker) {$ISO=$images[0].FullName}
 if($Upstream){$Upstream=(Get-Item -LiteralPath $Upstream).FullName}
 if($Framework){$Framework=(Get-Item -LiteralPath $Framework).FullName}
 if($env:OS -ne 'Windows_NT' -or ![Environment]::Is64BitProcess){throw 'Build on 64-bit Windows using 64-bit Windows PowerShell.'}
@@ -52,10 +53,61 @@ function Invoke-BuildStep([string]$Tool,[string[]]$Parameters) {
     & $Tool @Parameters
     if($LASTEXITCODE -ne 0){throw "Build stopped at $Tool (exit $LASTEXITCODE). See the messages above."}
 }
+$pack=Join-Path $work 'UwpPack.exe'
+function Find-GoCompiler {
+    $paths=@(Get-Command go.exe -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object {$_.Source})
+    if ($env:GOROOT) {$paths+=Join-Path $env:GOROOT 'bin\go.exe'}
+    if ($env:ProgramFiles) {$paths+=Join-Path $env:ProgramFiles 'Go\bin\go.exe'}
+    if ($env:LOCALAPPDATA) {$paths+=Join-Path $env:LOCALAPPDATA 'Programs\Go\bin\go.exe'}
+    if ($env:SystemDrive) {$paths+=Join-Path "$($env:SystemDrive)\" 'Go\bin\go.exe'}
+    foreach ($candidate in ($paths | Select-Object -Unique)) {
+        if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {continue}
+        try {
+            $versionText = & $candidate version
+            if ($LASTEXITCODE -eq 0 -and "$versionText" -match '^go version go(\d+\.\d+\.\d+)\s' -and [version]$Matches[1] -ge [version]'1.24.2') {
+                return $candidate
+            }
+        } catch {Write-Verbose "Cannot use $candidate"}
+    }
+    throw 'Go 1.24.2 or newer is required for source builds. Install the Windows x64 MSI from https://go.dev/dl/ and reopen the launcher, or extract the complete 0.9.6 packer hotfix including Tools\Prebuilt.'
+}
+function Initialize-Packer {
+    $bundle=Join-Path $root 'Tools\Prebuilt\UwpPack.exe'
+    $expected='10298b944dc595cf6a021e62f2352538916b15b36ab409039df15292ca564936'
+    if (!$BuildPackerFromSource -and (Test-Path -LiteralPath $bundle -PathType Leaf)) {
+        if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $expected) {
+            throw 'UwpPack.exe failed SHA-256 verification. Replace the entire hotfix or use -BuildPackerFromSource with Go installed.'
+        }
+        [IO.File]::Copy($bundle,$pack,$true)
+        if ((Get-FileHash -LiteralPath $pack -Algorithm SHA256).Hash -ne $expected) {
+            throw 'The local copy of UwpPack.exe failed SHA-256 verification.'
+        }
+        Write-Host 'Verified bundled Windows x64 packer. Go is not required.'
+        return $expected
+    }
+    Push-Location -LiteralPath "$root\Tools"
+    $old=@{}
+    try{
+        foreach($key in 'GOTOOLCHAIN','GOWORK','GOPROXY','GOFLAGS','CGO_ENABLED'){$old[$key]=[Environment]::GetEnvironmentVariable($key)}
+        $env:GOTOOLCHAIN='local';$env:GOWORK='off';$env:GOPROXY='off';$env:GOFLAGS='';$env:CGO_ENABLED='0'
+        $go=Find-GoCompiler
+        Write-Host "Building the helper from source with $go"
+        Invoke-BuildStep $go @('build','-buildvcs=false','-trimpath','-o',$pack,'.')
+    }finally{
+        foreach($key in $old.Keys){[Environment]::SetEnvironmentVariable($key,$old[$key])}
+        Pop-Location
+    }
+    return (Get-FileHash -LiteralPath $pack -Algorithm SHA256).Hash
+}
 $guard=$null; $lock=$null; $temp=$null
 Push-Location -LiteralPath $root
 try {
     $guard=[IO.File]::Open((Join-Path $work 'build.lock'),'OpenOrCreate','ReadWrite','None')
+    if ($CheckPacker) {
+        $packHash=Initialize-Packer
+        Write-Host "Packer SHA-256 $packHash"
+        return
+    }
     $lock=[IO.File]::OpenRead($ISO)
     Write-Host '[1/6] Checking the disc and reading the local executable'
     $disc=& "$root\Test-Disc.ps1" -ISO $ISO -ExtractTo (Join-Path $work 'default.xbe')
@@ -69,23 +121,12 @@ try {
     }
     if($Version.Revision -lt 0 -or 65535 -lt ($Version.ToString().Split('.') | ForEach-Object {[int]$_} | Measure-Object -Maximum).Maximum){throw 'Supply four version numbers between 0 and 65535.'}
     if(Test-Path -LiteralPath "$output\Release-$Version"){throw 'Release already exists. Select a higher -Version.'}
-    $cmake=(Get-Command cmake.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-    $go=(Get-Command go.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $cmake=(Get-Command cmake.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (!$cmake){throw 'CMake 3.25 or newer is required. Add its bin directory to PATH and reopen the launcher.'}
     . "$root\Dependencies.ps1"
     $dep=Find-FrameworkPackage "$root\Package\AppxManifest.xml" $Framework
-    $pack=Join-Path $work 'UwpPack.exe'
-    Write-Host '[2/6] Building the local packer and desktop recompiler'
-    Push-Location -LiteralPath "$root\Tools"
-    $old=@{}
-    try{
-        foreach($key in 'GOTOOLCHAIN','GOWORK','GOPROXY','GOFLAGS','CGO_ENABLED'){$old[$key]=[Environment]::GetEnvironmentVariable($key)}
-        $env:GOTOOLCHAIN='local';$env:GOWORK='off';$env:GOPROXY='off';$env:GOFLAGS='';$env:CGO_ENABLED='0'
-        Invoke-BuildStep $go @('build','-buildvcs=false','-trimpath','-o',$pack,'.')
-    }finally{
-        foreach($key in $old.Keys){[Environment]::SetEnvironmentVariable($key,$old[$key])}
-        Pop-Location
-    }
-    $packHash=(Get-FileHash -LiteralPath $pack).Hash
+    Write-Host '[2/6] Preparing the local packer and building the desktop recompiler'
+    $packHash=Initialize-Packer
     $vs=@('-G','Visual Studio 17 2022','-A','x64','-T','v143')
     $hostOut=Join-Path $work 'host'
     Invoke-BuildStep $cmake (@('-S','Recompiler','-B',$hostOut)+$vs)

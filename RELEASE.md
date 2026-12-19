@@ -10,6 +10,28 @@ Use GITHUB-DESCRIPTION.txt for the repository's About field. The packager is bas
 4. Publish from reviewed source control. A clean `git archive --format=zip --output=../Urbz-Builder.zip HEAD` includes only committed files. Inspect that archive again. Ignoring a file does not remove it from Git history.
 5. Verify a clean Windows build from the actual archive and run the device checks below before marking it stable. Do not attach the resulting APPX to a public release.
 
+## Windows x64 packer
+
+The 0.9.6 packaging fix includes one build tool, `Tools/Prebuilt/UwpPack.exe`. Its source lives under `Tools` and the Go licence is in `Tools/GO-LICENSE.txt`. This helper contains no game files. Changes to the Go sources require rebuilding the helper and updating its expected SHA-256 in `Build.ps1`. Keep the generated game executable and APPX out of Git.
+
+To reproduce this helper with Go 1.24.2, start a fresh PowerShell window in the project directory and run the following.
+
+```powershell
+Push-Location .\Tools
+$env:GOOS = 'windows'
+$env:GOARCH = 'amd64'
+$env:CGO_ENABLED = '0'
+$env:GOTOOLCHAIN = 'local'
+$env:GOWORK = 'off'
+$env:GOPROXY = 'off'
+go build -trimpath -buildvcs=false -o "$env:TEMP\UwpPack-check.exe" .
+if ($LASTEXITCODE -ne 0) { throw 'Packer compilation failed' }
+Get-FileHash "$env:TEMP\UwpPack-check.exe", .\Prebuilt\UwpPack.exe
+Pop-Location
+```
+
+Compare both hashes. A newer Go toolchain may produce a different binary. The default build uses the bundled helper when present. To use an edited Go source tree, explicitly select `-BuildPackerFromSource`.
+
 ## Repeatable checks
 
 From the project directory, run these in PowerShell. Tests use synthetic data and require no disc.

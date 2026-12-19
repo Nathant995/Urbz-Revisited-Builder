@@ -45,7 +45,8 @@ Build on a **64-bit Windows 10 PC (build 19041 or later) or Windows 11**. Allow 
 
 - [Visual Studio 2022](https://visualstudio.microsoft.com/vs/older-downloads/) with Desktop development with C++, MSVC v143 x64, C++ UWP tools for v143 and C++/WinRT.
 - Windows SDK with MakeAppx, SignTool and the retail x64 UWP VCLibs framework.
-- Windows PowerShell 5.1 x64, [CMake 3.25 or later](https://cmake.org/download/) and [Go 1.24.2 or later](https://go.dev/dl/). Add CMake and Go to PATH, then reopen PowerShell.
+- Windows PowerShell 5.1 x64 and [CMake 3.25 or later](https://cmake.org/download/). Add CMake to PATH, then reopen PowerShell.
+- The Windows x64 packer is included. You only need [Go 1.24.2 or later](https://go.dev/dl/) if you want to rebuild the packer from source.
 - [Python 3.10 or later](https://www.python.org/downloads/windows/) with Tcl/Tk if you want the graphical launcher. The PowerShell build works without Python.
 
 ## Build
@@ -78,6 +79,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -ISO 'My Urb
 
 | Option | Purpose |
 | --- | --- |
+| `-CheckPacker` | Check the packaging tool without building or reading your disc. |
+| `-BuildPackerFromSource` | Compile the packer in `Tools` using Go 1.24.2 or newer. |
 | `-WholeDisc` | Keep the original image and sector layout. |
 | `-Offline` | Use the source files cached in `.local/upstream` by a previous online build. |
 | `-Upstream 'D:\src\urbz-recomp'` | Use a local checkout of the pinned upstream revision. |
@@ -87,7 +90,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -ISO 'My Urb
 
 </details>
 
-Both methods use the same build script. On the first run it downloads seven source files from a fixed upstream revision, verifies their hashes and recompiles the Xbox executable as C++. It then builds and signs the package locally. Your disc stays on your PC.
+Both methods use the same build script. It checks the bundled packer against a SHA-256 hash before use. On the first run it downloads seven source files from a fixed upstream revision, verifies their hashes and recompiles the Xbox executable as C++. It then builds and signs the package locally. Your disc stays on your PC.
 
 **Compact mode** is the default. It removes the DVD video partition and padding while keeping all Xbox game files, including the movies. Select **Keep whole disc** only if you need the original sector layout. A full image can exceed 7.8 GB.
 
@@ -173,6 +176,29 @@ Select **Manual** to adjust individual settings. The menu also covers VSync, fra
 - **Zoomed-out views** dropped to 20–30 FPS in some areas during testing. The performance overlay lets you compare presets in the same scene.
 
 ## Troubleshooting
+
+### “The term 'go.exe' is not recognized” after the disc check
+
+If the log says **Reference XBE matches**, your disc passed. Older copies of the builder stopped here because they needed Go to compile the packaging tool.
+
+1. Close the launcher. Download the [current ZIP](https://github.com/Nathant995/Urbz-Revisited-Builder/archive/refs/heads/main.zip) and extract it. To update an existing 0.9.6 folder, copy **Build.ps1** and **Tools/Prebuilt** into the matching locations. Leave **GameDisc** where it is.
+2. Open PowerShell in the folder containing `Build.ps1` and run the check below. It doesn't touch the ISO.
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -CheckPacker
+   ```
+
+3. When you see **Verified bundled Windows x64 packer**, reopen **Launch-GUI.cmd**, select your image and click **Build APPX**.
+
+**Still seeing the error?** Check that you're running the updated launcher from the right folder and that `Tools\Prebuilt\UwpPack.exe` is present. If verification fails, replace the files from a fresh download or rebuild the helper from source. Keep security checks enabled.
+
+**Building from source?** Install the [Windows x64 Go MSI](https://go.dev/dl/), then close the launcher and open a new PowerShell window. Run `go version` and check for Go 1.24.2 or newer. If Windows can't find Go, add the folder containing `go.exe` (usually `C:\Program Files\Go\bin`) to your user PATH and reopen PowerShell. Test the source build with the command below.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build.ps1 -CheckPacker -BuildPackerFromSource
+```
+
+### Other build errors
 
 | Symptom | Check |
 | --- | --- |
