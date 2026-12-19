@@ -1,4 +1,5 @@
 #include "core/graphics_menu.h"
+#include "core/display_options.h"
 #include "gpu/background_cache.h"
 // The title's Direct3D 8 calls drawn with Direct3D 12
 #ifndef WIN32_LEAN_AND_MEAN
@@ -904,6 +905,13 @@ private:
     uint32_t bb_w_ = 0;
     uint32_t bb_h_ = 0;
     float scale_ = 1.0f;
+    bool scale_failed_ = false;
+    void ScaleFailure() {
+        if (!scale_failed_ && scale_ > display_options::recovery_scale && app::Get().native_scale > display_options::recovery_scale) {
+            scale_failed_ = true;
+            LOGR("Render allocation failed at %.0fx. Scheduling 4x recovery.", scale_);
+        }
+    }
     float widen_ = 1.0f;  // the frame target's width over the console's, latched with scale_
     // surfaces locked without a wait: copies in flight, the newest finished one goes to guest memory
     struct Late {
@@ -1105,6 +1113,7 @@ bool D3D12Backend::CreateSwapChain(HWND hwnd) {
 #if defined(XBE_UWP)
     HRESULT created=uwp::CreateSwap(factory_.Get(), queue_.Get(), reinterpret_cast<IUnknown*>(hwnd), sd, sc1.GetAddressOf());
     if(FAILED(created) && app::Get().output_preset) {
+        std::lock_guard lock(app::UiLock());
         app::Get().output_preset=0;
         uwp::Pixels(bb_w_,bb_h_); sd.Width=bb_w_; sd.Height=bb_h_;
         created=uwp::CreateSwap(factory_.Get(),queue_.Get(),reinterpret_cast<IUnknown*>(hwnd),sd,sc1.ReleaseAndGetAddressOf());
@@ -1352,6 +1361,7 @@ GuestExtent D3D12Backend::BoundExtent(const Surface& s) const {
 
 // the host texture of a new target, at render scale or the extension's
 bool D3D12Backend::CreateTargetResource(Target& t, const Surface& s) {
+    if (scale_failed_) return false;
     float sc = scale_;
     if (ext_) ext_->MakeTarget(s, t.depth, t.gw, t.gh, sc, t.fmt);
     // the frame keeps its guest extent: only the pixels behind it grow, and the viewport fold's offset moves
@@ -1361,6 +1371,10 @@ bool D3D12Backend::CreateTargetResource(Target& t, const Surface& s) {
     t.w = std::max(1u, uint32_t(std::lround(gw * sc)));
     t.h = std::max(1u, uint32_t(std::lround(t.gh * sc)));
     D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+    if (t.w > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || t.h > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+        ScaleFailure();
+        return false;
+    }
     D3D12_RESOURCE_DESC td = Texture2DDesc(DXGI_FORMAT_UNKNOWN, t.w, t.h);
     D3D12_CLEAR_VALUE cv{};
     if (t.depth) {
@@ -1375,8 +1389,10 @@ bool D3D12Backend::CreateTargetResource(Target& t, const Surface& s) {
         cv.Format = td.Format;
         t.state = D3D12_RESOURCE_STATE_RENDER_TARGET;
     }
-    return SUCCEEDED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, t.state, &cv,
-                                                   IID_PPV_ARGS(&t.res)));
+    HRESULT hr = dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, t.state, &cv,
+                                               IID_PPV_ARGS(&t.res));
+    if (FAILED(hr)) ScaleFailure();
+    return SUCCEEDED(hr);
 }
 
 // a view from the free pool, cleared; false when the pool is empty
@@ -1831,6 +1847,7 @@ ID3D12Resource* D3D12Backend::Feedback(Target& t) {
         t.fb_state = D3D12_RESOURCE_STATE_COPY_DEST;
         if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, t.fb_state, nullptr,
                                                  IID_PPV_ARGS(&t.fb)))) {
+            ScaleFailure();
             return nullptr;
         }
     }
@@ -2087,6 +2104,7 @@ bool D3D12Backend::CreateTexture(Tex& tx, const TextureDesc& d, const FormatInfo
                                          nullptr,IID_PPV_ARGS(&tx.res));
     }
     if (FAILED(hr)) {
+        if (hr == E_OUTOFMEMORY) ScaleFailure();
         LOG_FIRST(8, "d3d12: %ux%u texture %08X format %X not made, hr %08lX, the stages it is on read nothing", w, h,
                   d.data, d.format, (unsigned long)hr);
         textures_.erase(key);
@@ -3406,7 +3424,14 @@ void D3D12Backend::ResizeSwap() {
 #if defined(XBE_UWP)
     HRESULT resize = uwp::ResizeSurface(swap_.Get(), w, h);
     if (resize != S_OK) {
-        if (FAILED(resize)) { LOGE("DXGI resize failed 0x%08x", unsigned(resize)); app::Get().output_preset=0; app::Save(); }
+        if (FAILED(resize)) {
+            LOGE("DXGI resize failed 0x%08x", unsigned(resize));
+            std::lock_guard lock(app::UiLock());
+            if (app::Get().output_preset) {
+                app::Get().output_preset=0;
+                app::Save();
+            }
+        }
         CreateBackBufferViews();
         return;
     }
@@ -3838,7 +3863,10 @@ ID3D12Resource* D3D12Backend::Smaa(Target& t) {
             D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
             auto td=Texture2DDesc(kBgra,t.w,t.h); td.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
             smaa_states_[i]=D3D12_RESOURCE_STATE_RENDER_TARGET;
-            if(FAILED(dev_->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,smaa_states_[i],nullptr,IID_PPV_ARGS(&r)))) return nullptr;
+            if(FAILED(dev_->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&td,smaa_states_[i],nullptr,IID_PPV_ARGS(&r)))) {
+                ScaleFailure();
+                return nullptr;
+            }
         }
     }
     for(int i=0;i<3;i++) {
@@ -3889,7 +3917,13 @@ static void DrawGraphicsMenu() {
     static int row=0;
     static bool overlay=false;
     if(!open.load()) return;
+    static display_options::ModeEdit mode;
+    const bool desktop = uwp::DesktopDisplay();
+    const bool fullscreen = uwp::IsFullscreen();
+    const int rows = display_options::row_count(desktop);
     auto e=events.exchange(0);
+    if (e & toggle) mode.reset(fullscreen);
+    else mode.observe(fullscreen);
     if(e & toggle) { draft=app::Get(); row=0; overlay=diag::Overlay(); }
     if(!open.load()) return;
     if(e & 0x2000) { open=false; return; }
@@ -3902,9 +3936,13 @@ static void DrawGraphicsMenu() {
         s.hdr_paper_white=draft.hdr_paper_white; s.hdr_peak=draft.hdr_peak; s.fps_cap=draft.fps_cap;
         s.experimental_horplus=draft.experimental_horplus; s.bink_wait_gate=draft.bink_wait_gate;
         s.texture_coherency=draft.texture_coherency; s.shader_disk_cache=draft.shader_disk_cache;
-        s.graphics_perf_overlay=overlay; diag::perf_enabled.store(overlay); app::Save(); open=false; return;
+        s.graphics_perf_overlay=overlay; diag::perf_enabled.store(overlay);
+        app::Save();
+        if (desktop && mode.changed()) uwp::RequestFullscreen(mode.draft);
+        open=false;
+        return;
     }
-    constexpr int rows=17;
+    if (row >= rows) row = 0;
     static int preset=0;
     if(e & toggle) preset=0;
     if(e&1) row=(row+rows-1)%rows;
@@ -3914,10 +3952,12 @@ static void DrawGraphicsMenu() {
     const char* aspects[]={"auto","4:3","16:9","16:10","21:9","32:9"};
     const char* hdrs[]={"off","auto","on"};
     auto cycleText=[&](std::string& v,const char* const* a,int n){int i=0; for(int j=0;j<n;++j) if(v==a[j]) i=j; v=a[(i+delta+n)%n];};
-    if(delta && row<5) preset=0;
-    if(delta) switch(row) {
+    const int option = display_options::option_index(row,desktop);
+    if(delta && option<5) preset=0;
+    if(delta) switch(option) {
         case 0: cycle(draft.output_preset,5); break;
-        case 1: cycle(draft.native_scale,5); break;
+        case 1: draft.native_scale=display_options::step_scale(draft.native_scale,delta); break;
+        case 17: mode.draft=!mode.draft; break;
         case 2: cycle(draft.post_aa,3); break;
         case 3: draft.sharpening=uint32_t(std::clamp(int(draft.sharpening)+delta*10,0,100)); break;
         case 4: { int n=draft.aniso>=16?3:draft.aniso>=8?2:draft.aniso>=4?1:0; constexpr uint32_t a[]={0,4,8,16}; draft.aniso=a[(n+delta+4)%4]; break; }
@@ -3947,12 +3987,22 @@ static void DrawGraphicsMenu() {
     if(ImGui::Begin("THE URBZ | Enhanced Edition",nullptr,ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoCollapse)) {
         ImGui::SetWindowFontScale(std::max(1.0f,size.y/650.0f));
         const char* outputs[]={"Auto","720p","1080p","1440p","2160p"};
-        const char* scales[]={"Legacy","Native","2x Native","3x Native","4x Native"};
-        const char* names[]={"Output buffer","Internal resolution","Anti-aliasing","Sharpening","Anisotropic filtering","VSync","Performance overlay","Aspect ratio (restart recommended)","HDR mode","HDR paper white","HDR peak","FPS cap","Quality preset (adjust to load)","Experimental Hor+ (21:9 / 32:9)","Cinematic wait gate","Texture coherency (diagnostic)","Shader disk cache"};
+        const char* names[]={"Output buffer","Internal resolution","Anti-aliasing","Sharpening","Anisotropic filtering","VSync","Performance overlay","Aspect ratio (restart recommended)","HDR mode","HDR paper white","HDR peak","FPS cap","Quality preset (adjust to load)","Experimental Hor+ (21:9 / 32:9)","Cinematic wait gate","Texture coherency (diagnostic)","Shader disk cache","Display mode"};
         const char* presets[]={"Manual","Performance","Balanced 4K","Ultra 4K","Balanced 1080p"};
-        std::string values[]={outputs[std::min(4u,draft.output_preset)],scales[std::min(4u,draft.native_scale)],draft.post_aa==2?"SMAA 1x":draft.post_aa?"FXAA":"Off",std::to_string(draft.sharpening)+"%",draft.aniso?std::to_string(draft.aniso)+"x":"Original",draft.vsync?"On":"Off",overlay?"On":"Off",draft.aspect_ratio,draft.hdr,std::to_string(draft.hdr_paper_white)+" nits",draft.hdr_peak?std::to_string(draft.hdr_peak)+" nits":"Auto",draft.fps_cap?std::to_string(draft.fps_cap):"Unlimited",presets[preset],draft.experimental_horplus?"On":"Off",draft.bink_wait_gate?"On":"Off",draft.texture_coherency==0?"Sampled":draft.texture_coherency==1?"Full linear":"Force upload",draft.shader_disk_cache?"On":"Off"};
+        std::string values[]={outputs[std::min(4u,draft.output_preset)],display_options::scales[display_options::clamp_scale(draft.native_scale)],draft.post_aa==2?"SMAA 1x":draft.post_aa?"FXAA":"Off",std::to_string(draft.sharpening)+"%",draft.aniso?std::to_string(draft.aniso)+"x":"Original",draft.vsync?"On":"Off",overlay?"On":"Off",draft.aspect_ratio,draft.hdr,std::to_string(draft.hdr_paper_white)+" nits",draft.hdr_peak?std::to_string(draft.hdr_peak)+" nits":"Auto",draft.fps_cap?std::to_string(draft.fps_cap):"Unlimited",presets[preset],draft.experimental_horplus?"On":"Off",draft.bink_wait_gate?"On":"Off",draft.texture_coherency==0?"Sampled":draft.texture_coherency==1?"Full linear":"Force upload",draft.shader_disk_cache?"On":"Off",mode.draft?"Fullscreen":"Windowed"};
+        static_assert(std::size(names) == std::size(values) && std::size(names) == display_options::row_count(true));
         ImGui::TextUnformatted("GRAPHICS & DISPLAY"); ImGui::Separator();
-        for(int i=0;i<rows;++i) { if(i==row) ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(0.65f,1,0.25f,1)); ImGui::Text("%s %s: %s",i==row?">":" ",names[i],values[i].c_str()); if(i==row) { ImGui::PopStyleColor(); ImGui::SetScrollHereY(0.5f); } }
+        if(desktop && row==0) ImGui::TextUnformatted(uwp::DisplayChangeFailed()
+            ? "Windows could not change display mode. Try Alt+Enter again."
+            : "Alt+Enter toggles fullscreen immediately.");
+        if(option==1 && draft.native_scale>4)
+            ImGui::TextWrapped("High GPU memory use. Try 4x or lower if performance drops.");
+        for(int i=0;i<rows;++i) {
+            int index=display_options::option_index(i,desktop);
+            if(i==row) ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(0.65f,1,0.25f,1));
+            ImGui::Text("%s %s: %s",i==row?">":" ",names[index],values[index].c_str());
+            if(i==row) { ImGui::PopStyleColor(); ImGui::SetScrollHereY(0.5f); }
+        }
         ImGui::TextWrapped("HDR: %s",app::Hdr().active?"active":app::Hdr().why);
         ImGui::Separator(); ImGui::TextUnformatted("D-pad: adjust | Y: save & apply | B: cancel");
         ImGui::TextWrapped("Output buffer is scaled by the system to your display. Higher internal scales cost GPU memory.");
@@ -4226,6 +4276,18 @@ void D3D12Backend::Present(const Surface& front) {
 }
 
 void D3D12Backend::ApplySettings() {
+    // No live draw can reference old targets once the normal frame-boundary flush completes.
+    if (scale_failed_) {
+        scale_failed_ = false;
+        std::lock_guard lock(app::UiLock());
+        auto& requested = app::Get().native_scale;
+        auto recovered = display_options::on_allocation_failure(requested, scale_);
+        if (requested != recovered) {
+            requested = recovered;
+            app::Save();
+            LOGR("Internal resolution recovered to %ux native", recovered);
+        }
+    }
     float want = app::RenderScale(guest_h_);
     float wide = app::AspectWiden();
     bool remake = ext_ && ext_->Settings();
@@ -4233,6 +4295,8 @@ void D3D12Backend::ApplySettings() {
         Flush();
         for (auto& [key, tg] : targets_) (tg.depth ? free_dsv_ : free_rtv_).push_back(tg.view);
         targets_.clear();
+        for (auto& r : smaa_targets_) r.Reset();
+        draw_rt_ = draw_ds_ = nullptr;
         scale_ = want;
         widen_ = wide;
         if (ext_) ext_->Reset(*this);
