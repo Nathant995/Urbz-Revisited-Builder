@@ -1,4 +1,4 @@
-# Urbz Revisited Builder
+# Urbz Revisited Builder(Urbz: Sims in the City)
 
 **0.9.6 · Windows x64 and Xbox Developer Mode · Experimental**
 
@@ -7,7 +7,7 @@
 
 ![Urbz Revisited Xbox Edition, developed by Nath](Package/Brand/Splash.png)
 
-Urbz Revisited is an unofficial port of *The Urbz: Sims in the City* for Windows and Xbox. Build it on a Windows PC using your own US retail disc image for the original Xbox. The same signed APPX runs on Windows, Xbox One and Xbox Series X|S in Developer Mode.
+Urbz Revisited is an unofficial UWP port of *The Urbz: Sims in the City* for Windows and Xbox. Build it on a Windows PC using your own US retail disc image for the original Xbox. The same signed APPX runs on Windows, Xbox One and Xbox Series X|S in Developer Mode.
 
 **Skip the opening cinematic for now.** Playback is slow on both platforms. Once the game starts, hold **LT** and click the **right stick** to open the graphics menu.
 
