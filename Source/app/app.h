@@ -23,7 +23,7 @@ struct Settings {
     bool vsync = true;
     uint32_t texture_coherency = 1; // 0 sampled, 1 full linear hash, 2 force linear upload
     uint32_t output_preset = 0; // 0 auto, 1 720p, 2 1080p, 3 1440p, 4 2160p
-    uint32_t native_scale = 0; // 0 legacy percentage, 1-4 native multiplier
+    uint32_t native_scale = 0; // 0 legacy percentage, 1-8 native multiplier
     bool graphics_perf_overlay = false;
     bool shader_disk_cache = true;
     bool bink_wait_gate = true; // disable only for cinematic diagnosis

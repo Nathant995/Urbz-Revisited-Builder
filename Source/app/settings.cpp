@@ -21,6 +21,7 @@
 #include <toml++/toml.hpp>
 
 #include "app/app.h"
+#include "core/display_options.h"
 #if defined(XBE_UWP)
 #include "gpu/core_window.h"
 #endif
@@ -81,7 +82,7 @@ void Load() {
     s.vsync = t["vsync"].value_or(s.vsync);
     s.texture_coherency = std::min(2u, t["texture_coherency"].value_or(s.texture_coherency));
     s.output_preset = std::min(4u, t["output_preset"].value_or(s.output_preset));
-    s.native_scale = std::min(4u, t["native_scale"].value_or(s.native_scale));
+    s.native_scale = display_options::clamp_scale(t["native_scale"].value_or(s.native_scale));
     s.graphics_perf_overlay = t["graphics_perf_overlay"].value_or(s.graphics_perf_overlay);
     s.shader_disk_cache = t["shader_disk_cache"].value_or(s.shader_disk_cache);
     s.bink_wait_gate = t["bink_wait_gate"].value_or(s.bink_wait_gate);
@@ -145,6 +146,10 @@ toml::table Table() {
 }  // namespace
 
 void Save() {
+#if defined(XBE_UWP)
+    // Window-mode changes and the render thread share the same settings file.
+    std::lock_guard lock(UiLock());
+#endif
     auto path = File();
     auto temp = path; temp += ".tmp";
     auto backup = path; backup += ".previous";
@@ -300,7 +305,7 @@ float HostAspect() {
 
 float RenderScale(uint32_t guest_height) {
     // A zero render percentage explicitly selects original guest resolution.
-    if (Get().native_scale) return float(Get().native_scale);
+    if (Get().native_scale) return float(display_options::clamp_scale(Get().native_scale));
     if (Get().render_percent == 0) return 1.0f;
     float h = Output().height * (Get().render_percent / 100.0f);
     return guest_height ? std::max(h / guest_height, 0.1f) : 1.0f;
