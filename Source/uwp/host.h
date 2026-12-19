@@ -13,4 +13,8 @@ struct Client {
 void Run(Client& client);
 bool CanPresent() noexcept;
 bool HasFocus() noexcept;
+bool DesktopDisplay() noexcept;
+bool IsFullscreen() noexcept;
+bool DisplayChangeFailed() noexcept;
+void RequestFullscreen(bool enabled) noexcept;
 }

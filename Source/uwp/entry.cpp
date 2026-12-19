@@ -51,8 +51,12 @@ void Pace() {
     previous_cap=cap;
     if (deadline > now) std::this_thread::sleep_until(deadline);
 }
-// CoreWindow activation and size changes are controlled by the system.
-void ApplyDisplay() {}
+void ApplyDisplay() {
+    // Borderless is the old default. Leave the system's launch state alone for old saves.
+    auto mode = Get().display_mode;
+    if (uwp::DesktopDisplay() && mode != DisplayMode::Borderless)
+        uwp::RequestFullscreen(mode == DisplayMode::Fullscreen);
+}
 void OpenGameWindow(bool) {}
 void SplashFirstFrame() {}
 // This build runs the game directly, with no desktop launcher process.
@@ -96,6 +100,7 @@ public:
             }
         });
         app::Load();
+        app::ApplyDisplay();
         diag::perf_enabled.store(app::Get().graphics_perf_overlay);
         LOGR("M6.3 texture_coherency=%u", app::Get().texture_coherency);
         if(app::kGame.init) app::kGame.init();

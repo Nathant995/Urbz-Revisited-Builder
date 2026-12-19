@@ -3,6 +3,12 @@
 #include "audio/audio.h"
 #include "gpu/core_window.h"
 #include <atomic>
+#include <mutex>
+#include "app/app.h"
+#include "core/display_options.h"
+#include "core/log.h"
+#include <winrt/Windows.System.Profile.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
@@ -21,6 +27,68 @@ static std::atomic<bool> focused{false};
 bool CanPresent() noexcept { return drawable.load(); }
 bool HasFocus() noexcept { return focused.load(); }
 
+namespace {
+using winrt::Windows::UI::ViewManagement::ApplicationView;
+std::atomic<bool> desktop{false}, fullscreen{false}, modeFailure{false};
+std::mutex dispatcherLock;
+CoreDispatcher displayDispatcher{nullptr};
+
+// Only the view thread touches ApplicationView. Persist the state Windows accepted.
+void RecordMode(bool active, bool explicitRequest) {
+    bool changed = fullscreen.exchange(active) != active;
+    if (!changed && !explicitRequest) return;
+    if (changed) modeFailure = false;
+    std::lock_guard lock(app::UiLock());
+    auto& saved = app::Get().display_mode;
+    auto mode = active ? app::DisplayMode::Fullscreen : app::DisplayMode::Windowed;
+    if (saved != mode) {
+        saved = mode;
+        app::Save();
+    }
+}
+
+void ChangeMode(bool requested) noexcept {
+    if (!desktop.load()) return;
+    try {
+        auto view = ApplicationView::GetForCurrentView();
+        if (view.IsFullScreenMode() != requested) {
+            if (requested) (void)view.TryEnterFullScreenMode();
+            else view.ExitFullScreenMode();
+        }
+        bool actual = view.IsFullScreenMode();
+        RecordMode(actual, true);
+        modeFailure = actual != requested;
+        LOGR("Windows display mode: requested=%d fullscreen=%d", int(requested), int(actual));
+    } catch (...) {
+        modeFailure = true;
+        LOGR("Windows display mode request failed");
+    }
+}
+}
+bool DesktopDisplay() noexcept { return desktop.load(); }
+bool IsFullscreen() noexcept { return fullscreen.load(); }
+bool DisplayChangeFailed() noexcept { return modeFailure.load(); }
+
+void RequestFullscreen(bool enabled) noexcept {
+    if (!desktop.load()) return;
+    try {
+        CoreDispatcher dispatcher{nullptr};
+        {
+            std::lock_guard lock(dispatcherLock);
+            dispatcher = displayDispatcher;
+        }
+        if (!dispatcher) return;
+        if (dispatcher.HasThreadAccess()) ChangeMode(enabled);
+        else {
+            // Do not wait on the UI thread from inside the renderer's UI lock.
+            (void)dispatcher.RunAsync(CoreDispatcherPriority::Normal, [enabled] { ChangeMode(enabled); });
+        }
+    } catch (...) {
+        modeFailure = true;
+        LOGR("Could not dispatch Windows display mode request");
+    }
+}
+
 struct View : winrt::implements<View, IFrameworkView> {
     Client& client;
     State state{};
@@ -29,6 +97,8 @@ struct View : winrt::implements<View, IFrameworkView> {
     DisplayInformation display{nullptr};
     CoreApplicationView source{nullptr};
     winrt::event_token activation{}, suspending{}, resuming{}, size{}, focus{}, visibility{}, close{}, dpi{}, back{}, keydown{}, keyup{};
+    winrt::event_token accelerator{};
+    bool acceleratorAttached = false;
     SystemNavigationManager navigation{nullptr};
     explicit View(Client& c) : client(c) {}
     void Publish() noexcept {
@@ -43,6 +113,10 @@ struct View : winrt::implements<View, IFrameworkView> {
         drawable = running && state.drawable();
     }
     void Measure() {
+        if (running && desktop.load()) {
+            try { RecordMode(ApplicationView::GetForCurrentView().IsFullScreenMode(), false); }
+            catch (...) { modeFailure = true; }
+        }
         auto bounds = window.Bounds();
         auto scale = display.LogicalDpi();
         state.width = State::pixels(bounds.Width,scale);
@@ -77,6 +151,33 @@ struct View : winrt::implements<View, IFrameworkView> {
     }
     void SetWindow(CoreWindow const& w) {
         window = w;
+        // Xbox owns its display mode. Only register desktop accelerators on Windows PCs.
+        try {
+            using winrt::Windows::System::Profile::AnalyticsInfo;
+            if (AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Desktop") {
+                auto dispatcher = window.Dispatcher();
+                fullscreen = ApplicationView::GetForCurrentView().IsFullScreenMode();
+                accelerator = dispatcher.AcceleratorKeyActivated(
+                    [this](auto const&, AcceleratorKeyEventArgs const& e) {
+                        if (!running || state.closed) return;
+                        using namespace display_options;
+                        const auto kind = e.EventType();
+                        const auto status = e.KeyStatus();
+                        const auto action = alt_enter(
+                            e.VirtualKey() == winrt::Windows::System::VirtualKey::Enter,
+                            status.IsMenuKeyDown,
+                            kind == CoreAcceleratorKeyEventType::SystemKeyDown ||
+                            kind == CoreAcceleratorKeyEventType::KeyDown, status.WasKeyDown);
+                        if (action == KeyAction::Ignore) return;
+                        e.Handled(true);
+                        if (action == KeyAction::Toggle) ChangeMode(!IsFullscreen());
+                    });
+                acceleratorAttached = true;
+                std::lock_guard lock(dispatcherLock);
+                displayDispatcher = dispatcher;
+                desktop = true;
+            }
+        } catch (...) { desktop = false; }
         // Xbox B is also a system Back gesture. Consume navigation, not XInput.
         navigation = SystemNavigationManager::GetForCurrentView();
         back = navigation.BackRequested([](auto const&, BackRequestedEventArgs const& e) { e.Handled(true); });
@@ -116,6 +217,11 @@ struct View : winrt::implements<View, IFrameworkView> {
         Shutdown();
     }
     void Shutdown() noexcept {
+        desktop = false;
+        {
+            std::lock_guard lock(dispatcherLock);
+            displayDispatcher = nullptr;
+        }
         state.closed = true;
         if (running) {
             Publish();
@@ -135,6 +241,7 @@ struct View : winrt::implements<View, IFrameworkView> {
         source.Activated(activation);
         display.DpiChanged(dpi);
         if (navigation) navigation.BackRequested(back);
+        if (acceleratorAttached) window.Dispatcher().AcceleratorKeyActivated(accelerator);
         window.KeyDown(keydown);
         window.KeyUp(keyup);
         navigation = nullptr;
