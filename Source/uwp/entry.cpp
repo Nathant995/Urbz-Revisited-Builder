@@ -80,7 +80,7 @@ public:
         std::filesystem::create_directories(root/"logs");
         std::filesystem::create_directories(root/"hdd");
         logx::Init((root/"logs").string(),app::kGame.log,false);
-        LOGR("M9.5 streaming startup: UWP host");
+        LOGR("Urbz Revisited 0.9.8 UWP host");
         monitor = std::thread([this] {
             uint64_t last = 0;
             while (!stop_monitor.load()) {
@@ -95,12 +95,20 @@ public:
                     (unsigned long long)diag::linear_changes.exchange(0),
                     (unsigned long long)diag::vblank_ticks.exchange(0),
                     (unsigned long long)diag::vblank_callbacks.exchange(0));
+                LOGR("Surface totals: accepted=%llu hidden=%llu busy=%llu occluded=%llu other=%llu no_target=%llu",
+                    (unsigned long long)diag::presented.load(), (unsigned long long)diag::hidden.load(),
+                    (unsigned long long)diag::busy.load(), (unsigned long long)diag::occluded.load(),
+                    (unsigned long long)diag::other_results.load(), (unsigned long long)diag::missing_front.load());
                 logx::Flush(); // batch routine reports once per heartbeat
                 last = frames;
             }
         });
         app::Load();
-        app::ApplyDisplay();
+        const auto& graphics = app::Get();
+        LOGR("Graphics profile=%s output=%u native=%u aa=%u shader_cache=%d",
+             graphics.xbox_profile ? "Xbox recovery" : "standard", graphics.output_preset,
+             graphics.native_scale, graphics.post_aa, int(graphics.shader_disk_cache));
+        if (!graphics.xbox_profile) app::ApplyDisplay();
         diag::perf_enabled.store(app::Get().graphics_perf_overlay);
         LOGR("M6.3 texture_coherency=%u", app::Get().texture_coherency);
         if(app::kGame.init) app::kGame.init();

@@ -154,7 +154,9 @@ struct View : winrt::implements<View, IFrameworkView> {
         // Xbox owns its display mode. Only register desktop accelerators on Windows PCs.
         try {
             using winrt::Windows::System::Profile::AnalyticsInfo;
-            if (AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Desktop") {
+            const auto family = AnalyticsInfo::VersionInfo().DeviceFamily();
+            if (family == L"Windows.Xbox") app::Get().UseXboxProfile();
+            if (family == L"Windows.Desktop") {
                 auto dispatcher = window.Dispatcher();
                 fullscreen = ApplicationView::GetForCurrentView().IsFullScreenMode();
                 accelerator = dispatcher.AcceleratorKeyActivated(
